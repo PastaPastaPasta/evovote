@@ -11,7 +11,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@dashevo/evo-sdk": "4.1.1",
+    "@dashevo/evo-sdk": "5.1.1",
     "react": "^19.1.1",
     "react-dom": "^19.1.1"
   },
