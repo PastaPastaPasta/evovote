@@ -2,7 +2,7 @@ import type { EvoSDK } from '@dashevo/evo-sdk';
 import { errorMessage } from '../sdk/errors';
 import { freeQuietly } from '../sdk/free';
 import type { ContestSummary } from '../model/contest';
-import { encodePollKey, pollKeyFromSdkPoll, type SdkVotePollLike } from '../model/pollKey';
+import { encodePollKey, isYesNoPoll, pollKeyFromSdkPoll, type SdkVotePollLike } from '../model/pollKey';
 import type { Cap, Failure } from './types';
 
 /**
@@ -64,6 +64,7 @@ function remember(keyString: string, poll: LivePoll): void {
 /**
  * Map one page of entries to summaries. Pure apart from `remember`;
  * exported for tests. Unreadable polls are counted, not silently dropped.
+ * Yes/no polls are skipped, but count towards the page like any other poll.
  */
 export function readEntries(
   entries: EndDateEntryLike[],
@@ -94,6 +95,10 @@ export function readEntries(
     last = ts;
     for (const poll of polls) {
       pollCount++;
+      if (isYesNoPoll(poll)) {
+        freeQuietly(poll as LivePoll);
+        continue;
+      }
       try {
         const key = pollKeyFromSdkPoll(poll as SdkVotePollLike);
         const keyString = encodePollKey(key);

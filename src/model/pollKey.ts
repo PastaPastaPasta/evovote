@@ -71,6 +71,15 @@ export interface SdkVotePollLike {
   documentTypeName: string;
   indexName: string;
   indexValues: unknown[];
+  kind?: string;
+}
+
+/**
+ * Whether this is a governance yes/no poll (protocol 15). It has no contested
+ * resource, so it has no PollKey: its contract and index getters throw.
+ */
+export function isYesNoPoll(poll: unknown): boolean {
+  return (poll as { kind?: unknown } | null | undefined)?.kind === 'yesNoVotePoll';
 }
 
 /**

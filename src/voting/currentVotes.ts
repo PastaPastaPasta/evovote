@@ -1,7 +1,7 @@
 import type { EvoSDK } from '@dashevo/evo-sdk';
 import { base58Encode, hexToBytes } from '../model/bytes';
 import type { VoteChoice } from '../model/contest';
-import { encodePollKey, pollKeyFromSdkPoll, type SdkVotePollLike } from '../model/pollKey';
+import { encodePollKey, isYesNoPoll, pollKeyFromSdkPoll, type SdkVotePollLike } from '../model/pollKey';
 import { freeQuietly } from '../sdk/free';
 
 /** The structural shape of a wasm ResourceVote this module reads. */
@@ -43,6 +43,15 @@ export function readResourceVote(
   }
 }
 
+/** A vote on a yes/no poll, which can never be the contested poll being planned. */
+function isYesNoVote(rv: ResourceVoteLike): boolean {
+  try {
+    return isYesNoPoll(rv.poll);
+  } catch {
+    return false;
+  }
+}
+
 const PAGE = 100;
 const MAX_PAGES = 5;
 
@@ -54,7 +63,7 @@ const MAX_PAGES = 5;
  * Platform stores these votes under the masternode's ProTxHash, not under
  * its voter identity, so `identityId` here is the ProTxHash (passed as
  * base58 of the Core-order bytes; docs/V2_NOTES.md). The result is the
- * current choice only; how many of the 5 votes were spent is not returned.
+ * current choice only; the vote count that comes with it is not used.
  */
 export async function readCurrentVotes(
   sdk: EvoSDK,
@@ -71,9 +80,15 @@ export async function readCurrentVotes(
     });
     let lastId: string | undefined;
     let unreadable = 0;
-    for (const [voteId, rv] of votes) {
+    for (const [voteId, counted] of votes) {
       lastId = voteId;
-      const read = readResourceVote(rv as unknown as ResourceVoteLike);
+      const vote: ResourceVoteLike = counted.resourceVote;
+      freeQuietly(counted);
+      if (isYesNoVote(vote)) {
+        freeQuietly(vote);
+        continue;
+      }
+      const read = readResourceVote(vote);
       if (read) out.set(read.keyString, read.choice);
       else unreadable++;
     }
