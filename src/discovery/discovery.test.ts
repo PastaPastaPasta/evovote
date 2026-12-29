@@ -1,6 +1,6 @@
 import type { EvoSDK } from '@dashevo/evo-sdk';
 import { describe, expect, it } from 'vitest';
-import { choiceFromJson, readResourceVote } from '../voting/currentVotes';
+import { choiceFromJson, readCurrentVotes, readResourceVote } from '../voting/currentVotes';
 import { fetchActivePolls, readEntries, type EndDateEntryLike } from './activePolls';
 import { sweepContestedResources } from './archive';
 import { createPump, forEachConcurrent } from './concurrency';
@@ -15,6 +15,18 @@ const poll = (label: string) => ({
   documentTypeName: 'domain',
   indexName: 'parentNameAndLabel',
   indexValues: [textBytes('dash'), textBytes(label)],
+});
+const notContested = (): never => {
+  throw new Error('this vote poll is a yes/no vote poll, not a contested document resource vote poll');
+};
+const yesNoPoll = () => ({
+  kind: 'yesNoVotePoll',
+  get contractId() {
+    return notContested();
+  },
+  get indexValues() {
+    return notContested();
+  },
 });
 const entry = (ts: number, labels: string[]): EndDateEntryLike => ({
   timestampMs: BigInt(ts),
@@ -36,6 +48,12 @@ describe('readEntries', () => {
     const read = readEntries([{ timestampMs: 5n, votePolls: [null, poll('a')] }], () => {});
     expect(read.summaries).toHaveLength(1);
     expect(read.unreadable).toBe(1);
+  });
+
+  it('should skip yes/no polls without calling them unreadable, and still count them', () => {
+    const read = readEntries([{ timestampMs: 5n, votePolls: [yesNoPoll(), poll('a')] }], () => {});
+    expect(read.summaries.map((s) => s.key.indexValues[1])).toEqual([{ type: 'text', value: 'a' }]);
+    expect(read).toMatchObject({ pollCount: 2, unreadable: 0 });
   });
 });
 
@@ -201,5 +219,34 @@ describe('current votes', () => {
     expect(read?.choice).toEqual({ type: 'abstain' });
     expect(read?.keyString.startsWith(`${DPNS}/domain/parentNameAndLabel/`)).toBe(true);
     expect(freed).toBe(true);
+  });
+});
+
+describe('readCurrentVotes', () => {
+  const proTxHash = '11'.repeat(32);
+  const sdkWith = (votes: [string, unknown][]) =>
+    ({
+      voting: {
+        contestedResourceIdentityVotes: async () =>
+          new Map(votes.map(([id, resourceVote]) => [id, { resourceVote, voteCount: 1 }])),
+      },
+    }) as unknown as EvoSDK;
+  const abstain = { toJSON: () => ({ $type: 'abstain' }) };
+
+  it('should leave out votes on yes/no polls and keep the contested ones', async () => {
+    const votes = await readCurrentVotes(
+      sdkWith([
+        ['1', { poll: yesNoPoll(), choice: { toJSON: notContested } }],
+        ['2', { poll: poll('a'), choice: abstain }],
+      ]),
+      proTxHash,
+    );
+    expect([...votes.values()]).toEqual([{ type: 'abstain' }]);
+  });
+
+  it('should still throw when a contested vote cannot be read', async () => {
+    await expect(
+      readCurrentVotes(sdkWith([['1', { poll: null, choice: abstain }]]), proTxHash),
+    ).rejects.toThrow('1 current vote(s) could not be read');
   });
 });

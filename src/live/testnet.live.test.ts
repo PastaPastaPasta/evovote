@@ -47,11 +47,11 @@ beforeAll(async () => {
 });
 
 describe('testnet (rc.4, read-only)', () => {
-  it('runs protocol 14', async () => {
+  it('runs protocol 15', async () => {
     const status = (await sdk.system.status()).toJSON() as {
       version: { protocol: { drive: { current: number } } };
     };
-    expect(status.version.protocol.drive.current).toBe(14);
+    expect(status.version.protocol.drive.current).toBe(15);
   });
 
   it('accepts bigint and number time bounds on votePollsByEndDate', async () => {
